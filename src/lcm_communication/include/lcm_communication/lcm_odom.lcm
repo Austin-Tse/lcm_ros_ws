@@ -1,0 +1,8 @@
+struct lcm_odom {
+    int64_t timestamp;
+    float x;
+    float y;
+    float theta;
+    int64_t left_wheel_pulse;
+    int64_t right_wheel_pulse;
+}

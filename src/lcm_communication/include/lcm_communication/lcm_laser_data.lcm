@@ -1,0 +1,4 @@
+struct lcm_laser_data {
+    int64_t timestamp;
+    float range[121];
+}
