@@ -87,8 +87,20 @@ private:
         laser_pub_->publish(laser_msg);
     }
 
+
+    //这是里程计数据转发
     void handleOdomMessage(const lcm::ReceiveBuffer* rbuf, const std::string& chan,
                            const lcm_odom* msg) {
+
+        RCLCPP_INFO(this->get_logger(), 
+        "Received LCM odom: [ts: %ld, x: %.3f, y: %.3f, theta: %.3f, l_pulse: %ld, r_pulse: %ld]",
+        msg->timestamp, 
+        msg->x, 
+        msg->y, 
+        msg->theta, 
+        msg->left_wheel_pulse, 
+        msg->right_wheel_pulse);
+
         (void)rbuf; (void)chan;
         auto odom_msg = nav_msgs::msg::Odometry();
         odom_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
@@ -104,6 +116,7 @@ private:
         odom_msg.pose.pose.orientation.x = q.x;
         odom_msg.pose.pose.orientation.y = q.y;
         odom_msg.pose.pose.orientation.z = q.z;
+
         
         // 原始代码将脉冲数放在了twist里，这里保留该行为
         odom_msg.twist.twist.linear.x = msg->left_wheel_pulse;
@@ -133,10 +146,12 @@ private:
         // 这里我假设你可能需要从欧拉角转换，但因为 IMU 没有提供 w，所以无法直接构成有效四元数。
         // 如果你的 IMU 原始数据确实只有欧拉角，你需要一个转换函数。
         // 为保持与原代码行为一致，这里暂时保留，但请注意这在语义上是不正确的。
-        imu_msg.orientation.x = msg->roll;
-        imu_msg.orientation.y = msg->pitch;
-        imu_msg.orientation.z = msg->yaw;
-        imu_msg.orientation.w = 1.0; // 设置为1以构成单位四元数，但这可能不是你想要的
+        auto imu_ = eulerToQuaternion(msg->roll,msg->pitch,msg->yaw);
+
+        imu_msg.orientation.x = imu_.x;
+        imu_msg.orientation.y = imu_.y;
+        imu_msg.orientation.z = imu_.z;
+        imu_msg.orientation.w = imu_.w; 
         // 如果你的IMU没有提供姿态，应该将orientation_covariance[0]设为-1
 
         imu_pub_->publish(imu_msg);
@@ -151,6 +166,23 @@ private:
         q.x = 0.0;
         q.y = 0.0;
         q.z = sin(halfYaw);
+        return q;
+    }
+
+    // New helper function
+    Quaternion eulerToQuaternion(double roll, double pitch, double yaw) {
+        double cr = cos(roll * 0.5);
+        double sr = sin(roll * 0.5);
+        double cp = cos(pitch * 0.5);
+        double sp = sin(pitch * 0.5);
+        double cy = cos(yaw * 0.5);
+        double sy = sin(yaw * 0.5);
+
+        Quaternion q;
+        q.w = cr * cp * cy + sr * sp * sy;
+        q.x = sr * cp * cy - cr * sp * sy;
+        q.y = cr * sp * cy + sr * cp * sy;
+        q.z = cr * cp * sy - sr * sp * cy;
         return q;
     }
 

@@ -71,7 +71,6 @@ private:
 
     // ROS 2 订阅者对象
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr line_laser_sub_;
-
     // LCM 实例作为类的成员变量
     lcm::LCM lcm_instance_;
 };
