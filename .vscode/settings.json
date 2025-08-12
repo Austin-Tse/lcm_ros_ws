@@ -1,3 +1,6 @@
 {
-    "cmake.sourceDirectory": "/home/mx/workspace/aiper_file/lcm_ros_ws/src/lcm_communication"
+    "cmake.sourceDirectory": "/home/mx/workspace/aiper_file/lcm_ros_ws/src/lcm_communication",
+    "files.associations": {
+        "memory": "cpp"
+    }
 }

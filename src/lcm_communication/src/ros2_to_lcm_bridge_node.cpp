@@ -10,12 +10,14 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "sensor_msgs/msg/range.hpp"
 
 // LCM 库头文件保持不变
 #include <lcm/lcm-cpp.hpp>
 #include "lcm_communication/lcm_laser_data.hpp"
-#include "lcm_communication/lcm_odom.hpp" // 未使用，可以移除
-#include "lcm_communication/lcm_imu.hpp"  // 未使用，可以移除
+#include "lcm_communication/lcm_odom.hpp" 
+#include "lcm_communication/lcm_imu.hpp" 
+#include "lcm_communication/lcm_tof.hpp"
 
 // -----------------------------------------------------------------------------
 // ROS 2 节点类
@@ -43,10 +45,13 @@ public:
         odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>("/odom",100,std::bind(&BagToLcmNode::odomCallback,this,std::placeholders::_1));
         
         imu_sub_ = this->create_subscription<sensor_msgs::msg::Imu>("/imu",500,std::bind(&BagToLcmNode::imuCallback,this,std::placeholders::_1));
-        
+
+        tof_sub_ = this->create_subscription<sensor_msgs::msg::Range>("/tof",30,std::bind(&BagToLcmNode::tofCallback,this,std::placeholders::_1));
+
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /laser_scan.");
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /odom.");
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /imu.");
+        RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /tof.");
     }
 
 private:
@@ -58,8 +63,7 @@ private:
 
         // 时间戳转换
         // ROS 2 中 stamp 分为 sec 和 nanosec
-        double time_in_seconds = msg->header.stamp.sec + msg->header.stamp.nanosec * 1e-9;
-        laser_scan_msg.timestamp = static_cast<int64_t>(time_in_seconds * 1000);
+        laser_scan_msg.timestamp = static_cast<int64_t>((msg->header.stamp.sec) * 1000LL + msg->header.stamp.nanosec / 1000000LL);
 
         // 数据填充
         // 保持原有的逻辑，只复制前121个点
@@ -74,7 +78,7 @@ private:
             }
         }
         
-        // 通过 LCM 发布消息
+        // 通过 LCM 发布消息    TODO 建议修改的是LCM_DTOF
         lcm_instance_.publish("LCM_LINE_LASER", &laser_scan_msg);
     }
 
@@ -82,8 +86,7 @@ private:
     {
         lcm_odom lcm_odom_msg;
 
-        double time_in_seconds = odom_->header.stamp.sec+odom_->header.stamp.nanosec * 1e-9;
-        lcm_odom_msg.timestamp = static_cast<int64_t>(time_in_seconds *1000);
+        lcm_odom_msg.timestamp = static_cast<int64_t>((odom_->header.stamp.sec) * 1000LL + odom_->header.stamp.nanosec / 1000000LL);
         lcm_odom_msg.x = odom_->pose.pose.position.x;
         lcm_odom_msg.y = odom_->pose.pose.position.y;
 
@@ -95,15 +98,14 @@ private:
         lcm_odom_msg.left_wheel_pulse = static_cast<int32_t>(odom_->twist.twist.linear.x);
         lcm_odom_msg.right_wheel_pulse = static_cast<int32_t>(odom_->twist.twist.linear.y);
 
-        lcm_instance_.publish("LCM_ODOM",&lcm_odom_msg);
+        lcm_instance_.publish("LCM_ODOM",&lcm_odom_msg);//建议修改的是LCM_2D_POSE
     }
 
     void imuCallback(const sensor_msgs::msg::Imu::SharedPtr imu_)
     {
         lcm_imu lcm_imu_msg;
         // 1. 时间戳转换
-        double time_in_seconds = imu_->header.stamp.sec + imu_->header.stamp.nanosec * 1e-9;
-        lcm_imu_msg.timestamp = static_cast<int64_t>(time_in_seconds * 1000);
+        lcm_imu_msg.timestamp = static_cast<int64_t>((imu_->header.stamp.sec) * 1000LL + imu_->header.stamp.nanosec / 1000000LL);
 
         lcm_imu_msg.acc_x = imu_->linear_acceleration.x;
         lcm_imu_msg.acc_y = imu_->linear_acceleration.y;
@@ -136,10 +138,30 @@ private:
         lcm_instance_.publish("LCM_IMU", &lcm_imu_msg);
     }
 
+    void tofCallback(const sensor_msgs::msg::Range::SharedPtr tof_)
+    {
+        lcm_tof lcm_tof_msg;
+
+        // 1. 时间戳转换
+        lcm_tof_msg.timestamp = static_cast<int64_t>((tof_->header.stamp.sec) * 1000LL + tof_->header.stamp.nanosec / 1000000LL);
+
+        // 2. 距离数据
+        lcm_tof_msg.dist1 = tof_->range;
+
+        // 3. 状态
+        lcm_tof_msg.dist2 = tof_->min_range;
+
+        lcm_tof_msg.dist3 = tof_->max_range;
+
+        // 通过 LCM 发布消息
+        lcm_instance_.publish("LCM_TOF", &lcm_tof_msg);
+    }
+
     // ROS 2 订阅者对象
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr line_laser_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
+    rclcpp::Subscription<sensor_msgs::msg::Range>::SharedPtr tof_sub_;
     // LCM 实例作为类的成员变量
     lcm::LCM lcm_instance_;
 };

@@ -9,12 +9,14 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
+#include "sensor_msgs/msg/range.hpp"
 
 // LCM Headers (no change needed)
 #include <lcm/lcm-cpp.hpp>
 #include "lcm_communication/lcm_laser_data.hpp"
 #include "lcm_communication/lcm_odom.hpp"
 #include "lcm_communication/lcm_imu.hpp"
+#include "lcm_communication/lcm_tof.hpp"
 
 // 使用 using 声明简化代码
 using namespace std::chrono_literals;
@@ -38,15 +40,17 @@ public:
 
         // 创建 ROS 2 发布者
         // 第二个参数是 QoS profile 的 history depth
-        laser_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>("/laser_scan", 10);
-        imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 10);
-        odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 10);
+        laser_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>("/laser_scan", 100);
+        imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 500);
+        odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 100);
+        tof_pub_ = this->create_publisher<sensor_msgs::msg::Range>("/tof", 30);
 
         // 订阅 LCM 频道
         // 注意，回调函数的第三个参数现在是 this 指针
         lcm_->subscribe("LCM_LINE_LASER", &LcmToRos2Bridge::handleLineLaserMessage, this);
         lcm_->subscribe("LCM_ODOM", &LcmToRos2Bridge::handleOdomMessage, this);
         lcm_->subscribe("LCM_IMU", &LcmToRos2Bridge::handleIMUMessage, this);
+        lcm_->subscribe("LCM_TOF", &LcmToRos2Bridge::handleTofMessage, this);
     }
 
     // 主运行循环
@@ -70,7 +74,7 @@ private:
         laser_msg.header.frame_id = "base_link";
         // LCM 时间戳是 int64_t 毫秒，转换为 rclcpp::Time
         // 直接从纳秒构造，避免浮点数精度问题
-        laser_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        laser_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);//将纳秒转换为微秒，使用LL意为使用long long运算，防止溢出
 
         laser_msg.angle_min = -0.5236;
         laser_msg.angle_max = 0.5236;
@@ -140,12 +144,6 @@ private:
         imu_msg.linear_acceleration.y = msg->acc_y;
         imu_msg.linear_acceleration.z = msg->acc_z;
 
-        // 注意：IMU 消息的 orientation 字段是一个四元数 (w,x,y,z)
-        // 原始代码将欧拉角 (roll, pitch, yaw) 错误地赋给了四元数的 (x,y,z)
-        // 这是一个常见的错误。IMU 通常直接提供四元数。如果只提供欧拉角，需要转换。
-        // 这里我假设你可能需要从欧拉角转换，但因为 IMU 没有提供 w，所以无法直接构成有效四元数。
-        // 如果你的 IMU 原始数据确实只有欧拉角，你需要一个转换函数。
-        // 为保持与原代码行为一致，这里暂时保留，但请注意这在语义上是不正确的。
         auto imu_ = eulerToQuaternion(msg->roll,msg->pitch,msg->yaw);
 
         imu_msg.orientation.x = imu_.x;
@@ -153,6 +151,18 @@ private:
         imu_msg.orientation.z = imu_.z;
         imu_msg.orientation.w = imu_.w; 
         // 如果你的IMU没有提供姿态，应该将orientation_covariance[0]设为-1
+        // 如果某个测量值完全不可用，则将其协方差矩阵的第一个元素（例如 orientation_covariance[0]）设置为 -1。
+        imu_msg.orientation_covariance[0] = -1;
+        imu_msg.orientation_covariance[4] = -1;
+        imu_msg.orientation_covariance[8] = -1;
+
+        imu_msg.angular_velocity_covariance[0] = -1;
+        imu_msg.angular_velocity_covariance[4] = -1;
+        imu_msg.angular_velocity_covariance[8] = -1;
+
+        imu_msg.linear_acceleration_covariance[0] = -1;
+        imu_msg.linear_acceleration_covariance[4] = -1;
+        imu_msg.linear_acceleration_covariance[8] = -1;
 
         imu_pub_->publish(imu_msg);
     }
@@ -186,11 +196,29 @@ private:
         return q;
     }
 
+
+    void handleTofMessage(const lcm::ReceiveBuffer* rbuf, const std::string& chan,
+                          const lcm_tof* msg) {
+        (void)rbuf; (void)chan;
+        auto tof_msg = sensor_msgs::msg::Range();
+        tof_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        tof_msg.header.frame_id = "tof_link";
+
+        tof_msg.range = msg->dist1 / 1000.0; // 转换为米
+        tof_msg.min_range = msg->dist2; // 最小范围，单位为米
+        tof_msg.max_range = msg->dist3; // 最大范围，单位为米
+        tof_msg.radiation_type = sensor_msgs::msg::Range::INFRARED; // 假设是红外传感器
+
+        tof_pub_->publish(tof_msg);
+    }
+
     // 成员变量
     std::unique_ptr<lcm::LCM> lcm_;
     rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr laser_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::Range>::SharedPtr tof_pub_; // 用于 ToF 数据的发布者
+
 };
 
 

@@ -5,7 +5,8 @@
             "includePath": [
                 "${workspaceFolder}/**",
                 "/opt/ros/humble/include/**",
-                "/opt/ros/humble/include/nav_msgs"
+                "/opt/ros/humble/include/nav_msgs",
+                "/opt/ros/humble/include/sensor_msgs"
             ],
             "defines": [],
             "compilerPath": "/usr/bin/gcc",
