@@ -10,6 +10,8 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/range.hpp"
+#include "geometry_msgs/msg/transform_stamped.hpp"
+#include "tf2_ros/transform_broadcaster.h"
 
 // LCM Headers (no change needed)
 #include <lcm/lcm-cpp.hpp>
@@ -40,10 +42,13 @@ public:
 
         // 创建 ROS 2 发布者
         // 第二个参数是 QoS profile 的 history depth
-        laser_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>("/laser_scan", 100);
-        imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 500);
-        odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 100);
-        tof_pub_ = this->create_publisher<sensor_msgs::msg::Range>("/tof", 30);
+        laser_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>("/laser_scan", 1000);
+        imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 50000);
+        odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 1000);
+        tof_pub_ = this->create_publisher<sensor_msgs::msg::Range>("/tof", 3000);
+
+        // 创建 TF 广播器
+        tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(this);
 
         // 订阅 LCM 频道
         // 注意，回调函数的第三个参数现在是 this 指针
@@ -74,7 +79,7 @@ private:
         laser_msg.header.frame_id = "base_link";
         // LCM 时间戳是 int64_t 毫秒，转换为 rclcpp::Time
         // 直接从纳秒构造，避免浮点数精度问题
-        laser_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);//将纳秒转换为微秒，使用LL意为使用long long运算，防止溢出
+        laser_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
 
         laser_msg.angle_min = -0.5236;
         laser_msg.angle_max = 0.5236;
@@ -107,9 +112,11 @@ private:
 
         (void)rbuf; (void)chan;
         auto odom_msg = nav_msgs::msg::Odometry();
-        odom_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
-        odom_msg.header.frame_id = "base_link"; // 通常是 odom 或 map
-        odom_msg.child_frame_id = "wheel_link"; // 通常是 base_link 或 base_footprint
+        odom_msg.header.stamp = rclcpp::Time(msg->timestamp*1000000LL);
+        RCLCPP_INFO(this->get_logger(), "odom_msg.header.stamp.sec: %ld", odom_msg.header.stamp.sec);
+        RCLCPP_INFO(this->get_logger(), "odom_msg.header.stamp.nanosec: %ld", odom_msg.header.stamp.nanosec);
+        odom_msg.header.frame_id = "odom"; 
+        odom_msg.child_frame_id = "base_link"; 
 
         odom_msg.pose.pose.position.x = msg->x;
         odom_msg.pose.pose.position.y = msg->y;
@@ -125,7 +132,22 @@ private:
         // 原始代码将脉冲数放在了twist里，这里保留该行为
         odom_msg.twist.twist.linear.x = msg->left_wheel_pulse;
         odom_msg.twist.twist.linear.y = msg->right_wheel_pulse;
-    
+
+        // 发布 odom->base_link 的 TF
+        geometry_msgs::msg::TransformStamped t;
+        t.header.stamp = odom_msg.header.stamp;
+        t.header.frame_id = "odom";
+        t.child_frame_id = "base_link";
+        t.transform.translation.x = msg->x;
+        t.transform.translation.y = msg->y;
+        t.transform.translation.z = 0.0;
+        auto q_tf = yawToQuaternion(msg->theta);
+        t.transform.rotation.w = q_tf.w;
+        t.transform.rotation.x = q_tf.x;
+        t.transform.rotation.y = q_tf.y;
+        t.transform.rotation.z = q_tf.z;
+        tf_broadcaster_->sendTransform(t);
+
         odom_pub_->publish(odom_msg);
     }
 
@@ -133,7 +155,9 @@ private:
                           const lcm_imu* msg) {
         (void)rbuf; (void)chan;
         auto imu_msg = sensor_msgs::msg::Imu();
-        imu_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        std::cout <<"lcm_timestamp: "<<msg->timestamp<<std::endl;
+        imu_msg.header.stamp = rclcpp::Time(msg->timestamp*1000000LL);
+        std::cout <<"imu_ros_timestamp: "<<imu_msg.header.stamp.nanosec<<std::endl;
         imu_msg.header.frame_id = "imu_link";
 
         imu_msg.angular_velocity.x = msg->gyro_x;
@@ -150,19 +174,6 @@ private:
         imu_msg.orientation.y = imu_.y;
         imu_msg.orientation.z = imu_.z;
         imu_msg.orientation.w = imu_.w; 
-        // 如果你的IMU没有提供姿态，应该将orientation_covariance[0]设为-1
-        // 如果某个测量值完全不可用，则将其协方差矩阵的第一个元素（例如 orientation_covariance[0]）设置为 -1。
-        imu_msg.orientation_covariance[0] = -1;
-        imu_msg.orientation_covariance[4] = -1;
-        imu_msg.orientation_covariance[8] = -1;
-
-        imu_msg.angular_velocity_covariance[0] = -1;
-        imu_msg.angular_velocity_covariance[4] = -1;
-        imu_msg.angular_velocity_covariance[8] = -1;
-
-        imu_msg.linear_acceleration_covariance[0] = -1;
-        imu_msg.linear_acceleration_covariance[4] = -1;
-        imu_msg.linear_acceleration_covariance[8] = -1;
 
         imu_pub_->publish(imu_msg);
     }
@@ -172,7 +183,7 @@ private:
     Quaternion yawToQuaternion(double yaw) {
         double halfYaw = yaw * 0.5;
         Quaternion q;
-        q.w = cos(halfYaw);
+        q.w = -cos(halfYaw);
         q.x = 0.0;
         q.y = 0.0;
         q.z = sin(halfYaw);
@@ -201,10 +212,10 @@ private:
                           const lcm_tof* msg) {
         (void)rbuf; (void)chan;
         auto tof_msg = sensor_msgs::msg::Range();
-        tof_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        tof_msg.header.stamp = rclcpp::Time(msg->timestamp*1000000LL);
         tof_msg.header.frame_id = "tof_link";
 
-        tof_msg.range = msg->dist1 / 1000.0; // 转换为米
+        tof_msg.range = msg->dist1; // 转换为米
         tof_msg.min_range = msg->dist2; // 最小范围，单位为米
         tof_msg.max_range = msg->dist3; // 最大范围，单位为米
         tof_msg.radiation_type = sensor_msgs::msg::Range::INFRARED; // 假设是红外传感器
@@ -218,7 +229,7 @@ private:
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Range>::SharedPtr tof_pub_; // 用于 ToF 数据的发布者
-
+    std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 };
 
 

@@ -11,6 +11,8 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(lcm REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
 
 add_executable(lcm_to_ros2_bridge_node src/lcm_to_ros2_bridge_node.cpp)
@@ -38,6 +40,8 @@ ament_target_dependencies(
   "rclcpp"
   "sensor_msgs"
   "nav_msgs"
+  "tf2_ros"
+  "geometry_msgs"
 )
 
 install(TARGETS ros2_to_lcm_bridge_node

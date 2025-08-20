@@ -63,7 +63,7 @@ private:
 
         // 时间戳转换
         // ROS 2 中 stamp 分为 sec 和 nanosec
-        laser_scan_msg.timestamp = static_cast<int64_t>((msg->header.stamp.sec) * 1000LL + msg->header.stamp.nanosec / 1000000LL);
+        laser_scan_msg.timestamp = static_cast<int64_t>(msg->header.stamp.nanosec / 1000000);
 
         // 数据填充
         // 保持原有的逻辑，只复制前121个点
@@ -86,7 +86,7 @@ private:
     {
         lcm_odom lcm_odom_msg;
 
-        lcm_odom_msg.timestamp = static_cast<int64_t>((odom_->header.stamp.sec) * 1000LL + odom_->header.stamp.nanosec / 1000000LL);
+        lcm_odom_msg.timestamp = static_cast<int64_t>(odom_->header.stamp.nanosec / 1000000);
         lcm_odom_msg.x = odom_->pose.pose.position.x;
         lcm_odom_msg.y = odom_->pose.pose.position.y;
 
@@ -104,8 +104,10 @@ private:
     void imuCallback(const sensor_msgs::msg::Imu::SharedPtr imu_)
     {
         lcm_imu lcm_imu_msg;
+        std::cout<<"imu_timestamp: "<<imu_->header.stamp.nanosec<<std::endl;
         // 1. 时间戳转换
-        lcm_imu_msg.timestamp = static_cast<int64_t>((imu_->header.stamp.sec) * 1000LL + imu_->header.stamp.nanosec / 1000000LL);
+        lcm_imu_msg.timestamp = static_cast<int64_t>(imu_->header.stamp.nanosec / 1000000);
+        std::cout << "IMU timestamp: " << lcm_imu_msg.timestamp << std::endl;
 
         lcm_imu_msg.acc_x = imu_->linear_acceleration.x;
         lcm_imu_msg.acc_y = imu_->linear_acceleration.y;
