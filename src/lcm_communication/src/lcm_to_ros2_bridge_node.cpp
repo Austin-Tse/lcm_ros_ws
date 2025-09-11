@@ -19,6 +19,8 @@
 #include "lcm_communication/lcm_odom.hpp"
 #include "lcm_communication/lcm_imu.hpp"
 #include "lcm_communication/lcm_tof.hpp"
+#include "lcm_communication/lcm_pose_2d.hpp"
+#include "lcm_communication/lcm_pose_3d.hpp"
 
 // 使用 using 声明简化代码
 using namespace std::chrono_literals;
@@ -46,6 +48,8 @@ public:
         imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("/imu", 50000);
         odom_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/odom", 1000);
         tof_pub_ = this->create_publisher<sensor_msgs::msg::Range>("/tof", 3000);
+        pose_2d_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/lcm_pose_2d", 1000);
+        pose_3d_pub_ = this->create_publisher<nav_msgs::msg::Odometry>("/lcm_pose_3d", 1000);
 
         // 创建 TF 广播器
         tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(this);
@@ -56,6 +60,8 @@ public:
         lcm_->subscribe("LCM_ODOM", &LcmToRos2Bridge::handleOdomMessage, this);
         lcm_->subscribe("LCM_IMU", &LcmToRos2Bridge::handleIMUMessage, this);
         lcm_->subscribe("LCM_TOF", &LcmToRos2Bridge::handleTofMessage, this);
+        lcm_->subscribe("LCM_2D_POSE", &LcmToRos2Bridge::handlePose2DMessage, this);
+        lcm_->subscribe("LCM_3D_POSE", &LcmToRos2Bridge::handlePose3DMessage, this);
     }
 
     // 主运行循环
@@ -151,6 +157,91 @@ private:
         odom_pub_->publish(odom_msg);
     }
 
+    void handlePose2DMessage(const lcm::ReceiveBuffer* rbuf, const std::string& chan,
+                           const lcm_pose_2d* msg) {
+        (void)rbuf; (void)chan;
+
+        auto pose_msg = nav_msgs::msg::Odometry();
+        // 假设 LCM 时间戳是毫秒，转换为 ROS 时间
+        pose_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        pose_msg.header.frame_id = "odom";
+        pose_msg.child_frame_id = "lcm_pose_link"; // 使用一个新的 frame_id 避免冲突
+
+        pose_msg.pose.pose.position.x = msg->x;
+        pose_msg.pose.pose.position.y = msg->y;
+        pose_msg.pose.pose.position.z = 0.0;
+
+        auto q = yawToQuaternion(msg->yaw);
+        pose_msg.pose.pose.orientation.w = q.w;
+        pose_msg.pose.pose.orientation.x = q.x;
+        pose_msg.pose.pose.orientation.y = q.y;
+        pose_msg.pose.pose.orientation.z = q.z;
+
+        // Twist 部分留空，因为 lcm_pose_2d 没有速度信息
+        pose_msg.twist.twist.linear.x = 0.0;
+        pose_msg.twist.twist.linear.y = 0.0;
+        pose_msg.twist.twist.angular.z = 0.0;
+
+        // 同时发布对应的 TF 变换
+        geometry_msgs::msg::TransformStamped t;
+        t.header.stamp = pose_msg.header.stamp;
+        t.header.frame_id = "odom";
+        t.child_frame_id = "lcm_pose_link";
+        t.transform.translation.x = msg->x;
+        t.transform.translation.y = msg->y;
+        t.transform.translation.z = 0.0;
+        t.transform.rotation = pose_msg.pose.pose.orientation;
+        tf_broadcaster_->sendTransform(t);
+
+        pose_2d_pub_->publish(pose_msg);
+    }
+
+    void handlePose3DMessage(const lcm::ReceiveBuffer* rbuf, const std::string& chan,
+                           const lcm_pose_3d* msg) {
+        (void)rbuf; (void)chan;
+
+        RCLCPP_INFO(this->get_logger(), 
+        "Received LCM 3D pose: [ts: %ld, x: %.3f, y: %.3f, z: %.3f, yaw: %.3f, pitch: %.3f, roll: %.3f]",
+        msg->timestamp, msg->x, msg->y, msg->z, msg->yaw, msg->pitch, msg->roll);
+
+        auto pose_msg = nav_msgs::msg::Odometry();
+        pose_msg.header.stamp = rclcpp::Time(msg->timestamp * 1000000LL);
+        pose_msg.header.frame_id = "odom";
+        pose_msg.child_frame_id = "lcm_pose_3d_link"; // 使用新的 frame_id 避免冲突
+
+        pose_msg.pose.pose.position.x = msg->x;
+        pose_msg.pose.pose.position.y = msg->y;
+        pose_msg.pose.pose.position.z = msg->z;
+
+        // 使用完整的欧拉角转四元数
+        auto q = eulerToQuaternion(msg->roll, msg->pitch, msg->yaw);
+        pose_msg.pose.pose.orientation.w = q.w;
+        pose_msg.pose.pose.orientation.x = q.x;
+        pose_msg.pose.pose.orientation.y = q.y;
+        pose_msg.pose.pose.orientation.z = q.z;
+
+        // Twist 部分留空，因为 lcm_pose_3d 没有速度信息
+        pose_msg.twist.twist.linear.x = 0.0;
+        pose_msg.twist.twist.linear.y = 0.0;
+        pose_msg.twist.twist.linear.z = 0.0;
+        pose_msg.twist.twist.angular.x = 0.0;
+        pose_msg.twist.twist.angular.y = 0.0;
+        pose_msg.twist.twist.angular.z = 0.0;
+
+        // 发布对应的 TF 变换
+        geometry_msgs::msg::TransformStamped t;
+        t.header.stamp = pose_msg.header.stamp;
+        t.header.frame_id = "odom";
+        t.child_frame_id = "lcm_pose_3d_link";
+        t.transform.translation.x = msg->x;
+        t.transform.translation.y = msg->y;
+        t.transform.translation.z = msg->z;
+        t.transform.rotation = pose_msg.pose.pose.orientation;
+        tf_broadcaster_->sendTransform(t);
+
+        pose_3d_pub_->publish(pose_msg);
+    }
+
     void handleIMUMessage(const lcm::ReceiveBuffer* rbuf, const std::string& chan,
                           const lcm_imu* msg) {
         (void)rbuf; (void)chan;
@@ -228,6 +319,8 @@ private:
     rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr laser_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
+    rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pose_2d_pub_;
+    rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pose_3d_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Range>::SharedPtr tof_pub_; // 用于 ToF 数据的发布者
     std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 };
