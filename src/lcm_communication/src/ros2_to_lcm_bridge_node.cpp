@@ -48,6 +48,8 @@ public:
 
         tof_sub_ = this->create_subscription<sensor_msgs::msg::Range>("/tof",30,std::bind(&BagToLcmNode::tofCallback,this,std::placeholders::_1));
 
+        laser_scan_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>("/pavo_scan_bottom", 30, std::bind(&BagToLcmNode::laserScanCallback, this, std::placeholders::_1));
+
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /laser_scan.");
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /odom.");
         RCLCPP_INFO(this->get_logger(), "Node initialized. Subscribing to /imu.");
@@ -159,11 +161,30 @@ private:
         lcm_instance_.publish("LCM_TOF", &lcm_tof_msg);
     }
 
+    void laserScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
+    {
+        // 创建 LCM 消息对象
+        lcm_laser_data laser_scan_msg;
+        // 时间戳转换
+        // ROS 2 中 stamp 分为 sec 和 nanosec
+        laser_scan_msg.timestamp = static_cast<int64_t>(
+            msg->header.stamp.sec * 1000 + msg->header.stamp.nanosec / 1000000);
+
+        // 数据填充
+        // 保持原有的逻辑，只复制前121个点
+        for (size_t i = 0; i < msg->ranges.size(); i++)
+        {
+                laser_scan_msg.range[i] = msg->ranges[i] ;
+        }
+        lcm_instance_.publish("LCM_LASER_SCAN", &laser_scan_msg);
+    }
+
     // ROS 2 订阅者对象
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr line_laser_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
     rclcpp::Subscription<sensor_msgs::msg::Range>::SharedPtr tof_sub_;
+    rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_scan_sub_;
     // LCM 实例作为类的成员变量
     lcm::LCM lcm_instance_;
 };
@@ -185,3 +206,8 @@ int main(int argc, char** argv)
 
     return 0;
 }
+
+
+// 1. 创建订阅者对象
+// 2. 设置订阅者的回调函数
+// 3. 在回调函数中，将接收到的 ROS 2 消息转换为 LCM 消息格式
