@@ -18,7 +18,7 @@
 #include "lcm_communication/lcm_odom.hpp" 
 #include "lcm_communication/lcm_imu.hpp" 
 #include "lcm_communication/lcm_tof.hpp"
-
+#include "lcm_communication/lcm_lidar_data.hpp"
 // -----------------------------------------------------------------------------
 // ROS 2 节点类
 // -----------------------------------------------------------------------------
@@ -61,11 +61,11 @@ private:
     void lineLaserCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
     {
         // 创建 LCM 消息对象
-        lcm_laser_data laser_scan_msg;
+        lcm_laser_data line_laser_scan_msg;
 
         // 时间戳转换
         // ROS 2 中 stamp 分为 sec 和 nanosec
-        laser_scan_msg.timestamp = static_cast<int64_t>(msg->header.stamp.nanosec / 1000000);
+        line_laser_scan_msg.timestamp = static_cast<int64_t>(msg->header.stamp.nanosec / 1000000);
 
         // 数据填充
         // 保持原有的逻辑，只复制前121个点
@@ -73,15 +73,15 @@ private:
         {
             // 检查确保不会越界访问
             if (i < msg->ranges.size()) {
-                laser_scan_msg.range[i] = msg->ranges[i] * 1000.0f;
+                line_laser_scan_msg.range[i] = msg->ranges[i] * 1000.0f;
             } else {
                 // 如果原始数据不足121个点，用0填充剩余部分
-                laser_scan_msg.range[i] = 0.0f;
+                line_laser_scan_msg.range[i] = 0.0f;
             }
         }
         
         // 通过 LCM 发布消息    TODO 建议修改的是LCM_DTOF
-        lcm_instance_.publish("LCM_LINE_LASER", &laser_scan_msg);
+        lcm_instance_.publish("LCM_LINE_LASER", &line_laser_scan_msg);
     }
 
     void odomCallback(const nav_msgs::msg::Odometry::SharedPtr odom_)
@@ -164,17 +164,31 @@ private:
     void laserScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
     {
         // 创建 LCM 消息对象
-        lcm_laser_data laser_scan_msg;
+        lcm_lidar_data laser_scan_msg;
         // 时间戳转换
         // ROS 2 中 stamp 分为 sec 和 nanosec
         laser_scan_msg.timestamp = static_cast<int64_t>(
             msg->header.stamp.sec * 1000 + msg->header.stamp.nanosec / 1000000);
-
+        std::cout<<"laser_scan_timestamp: "<<laser_scan_msg.timestamp<<std::endl;
+        std::cout<<"laser_scan_ranges_size: "<<msg->ranges.size()<<std::endl;
+        std::cout<<"laser_scan_first_range: "<<msg->ranges[0]<<std::endl;
+        std::cout<<"laser_scan_last_range: "<<msg->ranges[msg->ranges.size()-1]<<std::endl;
+        std::cout << "laser_scan_angle_increment: " << msg->angle_increment << std::endl;
+        std::cout << "laser_scan_angle_min: " << msg->angle_min << std::endl;
+        std::cout << "laser_scan_angle_max: " << msg->angle_max << std::endl;
+        std::cout <<"laser_scan_range_min: "<< msg->range_min <<std::endl;
+        std::cout <<"laser_scan_range_max: "<< msg->range_max <<std::endl;
+        std::cout<<"laser_scan_scan_time: "<< msg->scan_time <<std::endl;
+        std::cout<<"laser_scan_time_increment: "<< msg->time_increment <<std::endl;
+        std::cout<<"laser_scan_frame_id: "<< msg->header.frame_id <<std::endl;
+        std::cout<<"---------------------------------"<<std::endl;
         // 数据填充
-        // 保持原有的逻辑，只复制前121个点
-        for (size_t i = 0; i < msg->ranges.size(); i++)
+        int num_size = msg->ranges.size();
+        for (size_t i = 0; i < num_size; i++)
         {
-                laser_scan_msg.range[i] = msg->ranges[i] ;
+                laser_scan_msg.ranges[i] = msg->ranges[i] ;
+                // std::cout<<"lcm_laser_data_first_range: "<<laser_scan_msg.ranges[i]<<std::endl;
+
         }
         lcm_instance_.publish("LCM_LASER_SCAN", &laser_scan_msg);
     }
