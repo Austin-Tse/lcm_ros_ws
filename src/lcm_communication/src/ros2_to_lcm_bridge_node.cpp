@@ -18,7 +18,7 @@
 #include "lcm_communication/lcm_odom.hpp" 
 #include "lcm_communication/lcm_imu.hpp" 
 #include "lcm_communication/lcm_tof.hpp"
-#include "lcm_communication/lcm_lidar_data.hpp"
+#include "lcm_communication/lcm_2d_laser_data.hpp"
 // -----------------------------------------------------------------------------
 // ROS 2 节点类
 // -----------------------------------------------------------------------------
@@ -164,33 +164,42 @@ private:
     void laserScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
     {
         // 创建 LCM 消息对象
-        lcm_lidar_data laser_scan_msg;
+        lcm_2d_laser_data laser_2d_scan_msg;
         // 时间戳转换
         // ROS 2 中 stamp 分为 sec 和 nanosec
-        laser_scan_msg.timestamp = static_cast<int64_t>(
-            msg->header.stamp.sec * 1000 + msg->header.stamp.nanosec / 1000000);
-        std::cout<<"laser_scan_timestamp: "<<laser_scan_msg.timestamp<<std::endl;
-        std::cout<<"laser_scan_ranges_size: "<<msg->ranges.size()<<std::endl;
-        std::cout<<"laser_scan_first_range: "<<msg->ranges[0]<<std::endl;
-        std::cout<<"laser_scan_last_range: "<<msg->ranges[msg->ranges.size()-1]<<std::endl;
-        std::cout << "laser_scan_angle_increment: " << msg->angle_increment << std::endl;
-        std::cout << "laser_scan_angle_min: " << msg->angle_min << std::endl;
-        std::cout << "laser_scan_angle_max: " << msg->angle_max << std::endl;
-        std::cout <<"laser_scan_range_min: "<< msg->range_min <<std::endl;
-        std::cout <<"laser_scan_range_max: "<< msg->range_max <<std::endl;
-        std::cout<<"laser_scan_scan_time: "<< msg->scan_time <<std::endl;
-        std::cout<<"laser_scan_time_increment: "<< msg->time_increment <<std::endl;
-        std::cout<<"laser_scan_frame_id: "<< msg->header.frame_id <<std::endl;
+        laser_2d_scan_msg.timestamp = static_cast<int64_t>(msg->header.stamp.sec * 1000 + msg->header.stamp.nanosec / 1000000);
+        std::cout<<"laser_2d_scan_timestamp: "<<laser_2d_scan_msg.timestamp<<std::endl;
+        laser_2d_scan_msg.frame_id = msg->header.frame_id;
+        std::cout<<"laser_2d_scan_frame_id: "<< msg->header.frame_id <<std::endl;
+        laser_2d_scan_msg.range_size = msg->ranges.size();
+        std::cout<<"laser_2d_scan_ranges_size: "<<msg->ranges.size()<<std::endl;
+        laser_2d_scan_msg.angle_increment = msg->angle_increment;
+        std::cout << "laser_2d_scan_angle_increment: " << msg->angle_increment << std::endl;
+        laser_2d_scan_msg.angle_min = msg->angle_min;
+        std::cout << "laser_2d_scan_angle_min: " << msg->angle_min << std::endl;
+        laser_2d_scan_msg.angle_max = msg->angle_max;
+        std::cout << "laser_2d_scan_angle_max: " << msg->angle_max << std::endl;
+        laser_2d_scan_msg.range_min = msg->range_min;
+        std::cout <<"laser_2d_scan_range_min: "<< msg->range_min <<std::endl;
+        laser_2d_scan_msg.range_max = msg->range_max;
+        std::cout <<"laser_2d_scan_range_max: "<< msg->range_max <<std::endl;
+        laser_2d_scan_msg.scan_time = msg->scan_time;
+        std::cout<<"laser_2d_scan_scan_time: "<< msg->scan_time <<std::endl;//scan_time表示两次扫描之间的时间间隔
+        laser_2d_scan_msg.time_increment = msg->time_increment;
+        std::cout<<"laser_2d_scan_time_increment: "<< msg->time_increment <<std::endl;//time_increment表示每个测量点之间的时间间隔
         std::cout<<"---------------------------------"<<std::endl;
         // 数据填充
         int num_size = msg->ranges.size();
+        // float angle_all = 0.0;
         for (size_t i = 0; i < num_size; i++)
         {
-                laser_scan_msg.ranges[i] = msg->ranges[i] ;
-                // std::cout<<"lcm_laser_data_first_range: "<<laser_scan_msg.ranges[i]<<std::endl;
+                laser_2d_scan_msg.ranges[i] = msg->ranges[i] ;
+                // std::cout<<"lcm_laser_data_first_range: "<<laser_2d_scan_msg.ranges[i]<<std::endl;
+                // angle_all += msg->angle_increment;
 
         }
-        lcm_instance_.publish("LCM_LASER_SCAN", &laser_scan_msg);
+        // std::cout<<"angle_all: "<<angle_all<<std::endl;
+        lcm_instance_.publish("LCM_LASER_SCAN", &laser_2d_scan_msg);
     }
 
     // ROS 2 订阅者对象
